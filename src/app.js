@@ -34,7 +34,7 @@ const machineUtilizationRoutes =
 const manufacturingOrderRoutes = require(
     "./modules/manufacturingOrder/manufacturingOrder.routes"
 );
-const invoiceRoutes = require('./modules/invoice/Invoice.routes');
+const invoiceRoutes = require('./modules/invoice/invoice.routes');
 
 const authRoutes = require('./modules/auth/auth.routes');
 const userRoutes = require('./modules/user/user.routes');
