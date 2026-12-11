@@ -124,6 +124,12 @@ async function getInventoryControlDetails(req, res, next) {
     }
 }
 
+async function matchMaterials(req, res, next) {
+    try {
+        const data = await inventoryService.matchMaterials(req.body.layers);
+        return res.status(200).json({ success: true, data });
+    } catch (error) { next(error); }
+}
 
 module.exports = {
     createInventoryItem,
@@ -132,4 +138,5 @@ module.exports = {
     createInventoryControl,
     getInventoryControls,
     getInventoryControlDetails,
+    matchMaterials,
 };

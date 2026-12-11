@@ -1,4 +1,4 @@
-const pool       = require('../../config/database');
+const pool = require('../../config/database');
 const repository = require('./inventory.repository');
 
 const {
@@ -149,7 +149,7 @@ async function createInventoryItem(data) {
 
         return {
             invItemId: item.invItemId,
-            itemCode:  item.itemCode,
+            itemCode: item.itemCode,
         };
 
     } catch (error) {
@@ -171,13 +171,13 @@ async function createInventoryItem(data) {
 
 async function getInventoryItems(params = {}) {
 
-    const page  = Number(params.page)  || 1;
+    const page = Number(params.page) || 1;
     const limit = Number(params.limit) || 10;
     const offset = (page - 1) * limit;
 
-    const search    = params.search    || '';
-    const category  = params.category  || '';
-    const sortBy    = params.sortBy    || 'createdAt';
+    const search = params.search || '';
+    const category = params.category || '';
+    const sortBy = params.sortBy || 'createdAt';
     const sortOrder = params.sortOrder || 'desc';
 
     const result =
@@ -198,7 +198,7 @@ async function getInventoryItems(params = {}) {
             page,
             limit,
             totalRecords: result.totalRecords,
-            totalPages:   Math.ceil(result.totalRecords / limit),
+            totalPages: Math.ceil(result.totalRecords / limit),
         },
     };
 }
@@ -286,7 +286,7 @@ async function createInventoryControl(data) {
             for (const item of data.items) {
                 // Insert child record
                 await repository.createInventoryAdjustmentItem(client, adjId, item);
-                
+
                 // Update master inventory item stock
                 if (data.status === 'POSTED' && data.adjustment_mode === 'QUANTITY') {
                     if (item.new_quantity_on_hand != null) {
@@ -313,10 +313,10 @@ async function createInventoryControl(data) {
 
 
 async function getInventoryControls(params = {}) {
-    const page  = Number(params.page)  || 1;
+    const page = Number(params.page) || 1;
     const limit = Number(params.limit) || 10;
     const offset = (page - 1) * limit;
-    const search    = params.search    || '';
+    const search = params.search || '';
 
     const result = await repository.getInventoryControls({
         limit,
@@ -330,7 +330,7 @@ async function getInventoryControls(params = {}) {
             page,
             limit,
             totalRecords: result.totalRecords,
-            totalPages:   Math.ceil(result.totalRecords / limit),
+            totalPages: Math.ceil(result.totalRecords / limit),
         },
     };
 }
@@ -345,6 +345,92 @@ async function getInventoryControlDetails(adjId) {
     return details;
 }
 
+
+const plain = (v) => String(parseFloat(v));
+
+
+function formatReelName(r) {
+    const paper = String(r.itemName || '').split('-')[0] || r.reelType || '';
+    return `${paper}-${plain(r.reelSize)}CMS-${plain(r.gsm)}GSM-${plain(r.bf)}BF`;
+}
+
+async function matchMaterials(layers = []) {
+    const reels = await repository.getReelMaterials();
+
+    const materialAvailability = [];
+    const nearestAlternatives = [];
+
+    layers.forEach((layer) => {
+        const required = Number(layer.requiredWeight || 0);
+        const paper = String(layer.paper || '').toLowerCase();
+        const gsm = Number(layer.gsm);
+        const bf = Number(layer.bf);
+
+        // Rank every reel by closeness to the requested spec
+        const ranked = reels
+            .map((r) => {
+                const paperOk =
+                    String(r.itemName || '').toLowerCase().startsWith(paper) ||
+                    String(r.reelType || '').toLowerCase() === paper;
+                const exact = paperOk && Number(r.gsm) === gsm && Number(r.bf) === bf;
+                const score =
+                    (paperOk ? 0 : 100000) +
+                    Math.abs(Number(r.gsm) - gsm) * 10 +
+                    Math.abs(Number(r.bf) - bf);
+                return { r, exact, score };
+            })
+            .sort((a, b) => a.score - b.score || Number(b.r.stockWeight) - Number(a.r.stockWeight));
+
+        const exactMatch = ranked.find((x) => x.exact);
+
+        // ---- Exact match found: show it in the main table ----
+        if (exactMatch) {
+            const r = exactMatch.r;
+            const stock = Number(r.stockWeight || 0);
+            materialAvailability.push({
+                invItemId: r.invItemId,
+                itemCode: r.itemCode,
+                itemName: `${formatReelName(r)} (${layer.role})`,
+                totalWeight: stock,
+                requiredWeight: required,
+                unit: r.unit || 'KG',
+                matchType: 'exact',
+                indicator: stock >= required ? 'Green' : 'Red',
+            });
+            return;
+        }
+
+        // ---- No exact match: main table says "Not available" ----
+        materialAvailability.push({
+            itemCode: '-',
+            itemName: `${layer.paper}-${gsm}GSM-${bf}BF (${layer.role})`,
+            totalWeight: 0,
+            requiredWeight: required,
+            matchType: 'none',
+            indicator: 'NA',
+        });
+
+        // ---- ...and the 3 closest items go to the separate section ----
+        ranked.slice(0, 1).forEach(({ r }) => {
+            const stock = Number(r.stockWeight || 0);
+            nearestAlternatives.push({
+                role: layer.role,
+                requestedSpec: `${gsm} GSM / ${bf} BF`,
+                invItemId: r.invItemId,
+                itemCode: r.itemCode,
+                itemName: formatReelName(r),
+                gsm: plain(r.gsm),
+                bf: plain(r.bf),
+                totalWeight: stock,
+                requiredWeight: required,
+                sufficient: stock >= required,
+            });
+        });
+    });
+
+    return { materialAvailability, nearestAlternatives };
+}
+
 module.exports = {
     createInventoryItem,
     getInventoryItems,
@@ -352,4 +438,5 @@ module.exports = {
     createInventoryControl,
     getInventoryControls,
     getInventoryControlDetails,
+    matchMaterials,
 };

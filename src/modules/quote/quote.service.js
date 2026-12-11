@@ -1,4 +1,5 @@
 const pool = require('../../config/database');
+const inventoryService = require('../inventory/inventory.service');
 
 function calculateBoardSize(
     BXL,
@@ -174,7 +175,7 @@ function calculateBoardSize(
         const calcRequired = (gsm, multiplier) => {
             const total = boardSizeValue * gsm * multiplier;
             const newTotal = roundTo(total / 10000000);
-            const required = newTotal * quantity;
+            const required = newTotal * quantity * 1.05;
             return Math.ceil(Number(required.toFixed(6)));
         };
 
@@ -193,43 +194,15 @@ function calculateBoardSize(
             calculatedBf = ((topGsm * topBf) + (linerGsm * linerBf * linerFlutePairs) + (fluteGsm * fluteBf * 0.5 * linerFlutePairs)) / 1000;
         }
 
-        // Helper function to mock checking inventory and finding next available sizes (uske upar wale)
-        function checkAndGenerateMaterial(typeCode, gsm, reqWeight, startCodeId) {
-            const exactDeckleStr = String(deckle).padStart(3, '0');
-
-            // Mock: Let's assume the exact size is out of stock, so we find the next available size.
-            // In a real scenario, this would query the DB.
-            const isExactAvailable = false;
-
-            if (isExactAvailable) {
-                return [{
-                    itemCode: `RM-${String(startCodeId).padStart(4, '0')}`,
-                    itemName: `${paperType || 'NS'}-${exactDeckleStr}CMS-${gsm}GSM-18BF (${typeCode})`,
-                    totalWeight: 1500,
-                    requiredWeight: Number(reqWeight.toFixed(2)),
-                    indicator: 'Green'
-                }];
-            } else {
-                // Return ONLY the next available larger size, instead of showing all of them.
-                const nextDeckle = deckle + 5;
-                return [{
-                    itemCode: `RM-${String(startCodeId + 1).padStart(4, '0')}`,
-                    itemName: `${paperType || 'NS'}-${String(nextDeckle).padStart(3, '0')}CMS-${gsm}GSM-18BF (${typeCode} - Alt)`,
-                    totalWeight: 1000,
-                    requiredWeight: Number(reqWeight.toFixed(2)),
-                    indicator: 'Green' // Available alternative
-                }];
-            }
-        }
-
-        const materialAvailability = [
-            ...checkAndGenerateMaterial('Top', topGsm, reqTopWt, 1),
-            ...checkAndGenerateMaterial('Flute', fluteGsm, reqFluteWt, 4)
+        // Layers to look up in inventory (the controller does the lookup)
+        const materialLayers = [
+            { role: 'Top', gsm: topGsm, bf: topBf, requiredWeight: reqTopWt },
+            { role: 'Flute', gsm: fluteGsm, bf: fluteBf, requiredWeight: reqFluteWt },
         ];
-
         if (ply > 2) {
-            materialAvailability.push(...checkAndGenerateMaterial('Liner', linerGsm, reqLinerWt, 7));
+            materialLayers.push({ role: 'Liner', gsm: linerGsm, bf: linerBf, requiredWeight: reqLinerWt });
         }
+
 
         return {
             success: true,
@@ -259,7 +232,7 @@ function calculateBoardSize(
                 topGsm, linerGsm, fluteGsm, fluteFactor
             },
             boardFactor: Number(calculatedBf.toFixed(2)),
-            materialAvailability,
+            materialLayers,
             reason: bestScenario.reason
         };
     }
@@ -730,10 +703,157 @@ async function updateQuote(id, data) {
         client.release();
     }
 }
+
+// =====================================================
+// STOCK CHECK FOR A SAVED QUOTE
+// status: FULL | PARTIAL (nearest item needed) | UNAVAILABLE
+// =====================================================
+async function evaluateQuoteStock(quoteId) {
+    const res = await pool.query(
+        `SELECT EXISTS (SELECT 1 FROM sales_order so WHERE so.quote_id = q.quote_id) AS "stockDeducted",
+                qi.box_length      AS "length",
+                qi.box_width       AS "width",
+                qi.box_height      AS "height",
+                qi.quantity        AS "quantity",
+                qi.ply_type        AS "plyType",
+                qi.top_gsm         AS "topGsm",
+                qi.liner_gsm       AS "linerGsm",
+                qi.flute_gsm       AS "fluteGsm",
+                qi.top_bf          AS "topBf",
+                qi.liner_bf        AS "linerBf",
+                qi.flut_bf         AS "fluteBf",
+                qi.paper_type      AS "paperType"
+         FROM quote q
+         JOIN quote_item qi ON qi.quote_id = q.quote_id
+         WHERE q.quote_id = $1`,
+        [quoteId]
+    );
+
+    if (res.rows.length === 0) {
+        const e = new Error('Quote not found');
+        e.statusCode = 404;
+        throw e;
+    }
+
+    const q = res.rows[0];
+
+    // Stock was already deducted for this quote earlier
+    if (q.stockDeducted) {
+        return { status: 'FULL', alreadyDeducted: true, allocations: [], needByItem: {} };
+    }
+
+    const paper = q.paperType || 'NS';
+
+    // Recalculate required kg per layer from the saved quote
+    const calc = calculateBoardSize(
+        q.length, q.width, q.height, q.quantity, Number(q.plyType) || 3,
+        Number(q.topGsm), Number(q.linerGsm), Number(q.fluteGsm), 1.5, paper,
+        undefined, undefined, undefined, undefined,
+        Number(q.topBf) || 18, Number(q.linerBf) || 18, Number(q.fluteBf) || 18
+    );
+
+    if (!calc.success) {
+        const e = new Error(calc.error || 'Could not calculate material requirement');
+        e.statusCode = 400;
+        throw e;
+    }
+
+    const layers = calc.materialLayers.map((l) => ({ ...l, paper }));
+    const { materialAvailability, nearestAlternatives } =
+        await inventoryService.matchMaterials(layers);
+
+    // One allocation per layer: exact item, else nearest item, else nothing
+    const allocations = layers.map((layer, i) => {
+        const row = materialAvailability[i];
+        const base = { role: layer.role, required: layer.requiredWeight };
+
+        if (row && row.matchType === 'exact') {
+            return {
+                ...base, invItemId: row.invItemId, itemCode: row.itemCode,
+                itemName: row.itemName, stock: row.totalWeight, substituted: false
+            };
+        }
+
+        const alt = nearestAlternatives.find((a) => a.role === layer.role);
+        if (alt) {
+            return {
+                ...base, invItemId: alt.invItemId, itemCode: alt.itemCode,
+                itemName: alt.itemName, stock: alt.totalWeight, substituted: true
+            };
+        }
+
+        return {
+            ...base, invItemId: null, itemCode: '-',
+            itemName: `No matching item for ${layer.role}`, stock: 0, substituted: false
+        };
+    });
+
+    // Add up kg per inventory item (Top and Liner may use the same reel)
+    const needByItem = {};
+    allocations.forEach((a) => {
+        if (a.invItemId) needByItem[a.invItemId] = (needByItem[a.invItemId] || 0) + a.required;
+    });
+    allocations.forEach((a) => {
+        a.enough = Boolean(a.invItemId) && needByItem[a.invItemId] <= a.stock;
+    });
+
+    let status = 'FULL';
+    if (allocations.some((a) => !a.enough)) status = 'UNAVAILABLE';
+    else if (allocations.some((a) => a.substituted)) status = 'PARTIAL';
+
+    return { status, alreadyDeducted: false, allocations, needByItem };
+}
+
+// =====================================================
+// DEDUCT STOCK WHEN QUOTE IS CONVERTED TO SALES ORDER
+// =====================================================
+async function deductQuoteStock(quoteId, { allowSubstitute = false } = {}) {
+    const fail = (msg, code) => { const e = new Error(msg); e.statusCode = code; return e; };
+
+    const check = await evaluateQuoteStock(quoteId);
+
+    if (check.alreadyDeducted) return { alreadyDeducted: true };
+
+    if (check.status === 'UNAVAILABLE') {
+        throw fail('Does not have stocks. Cannot convert to Sales Order.', 409);
+    }
+    if (check.status === 'PARTIAL' && !allowSubstitute) {
+        throw fail('Exact material is not in stock. Confirmation is required to use the nearest item.', 409);
+    }
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        for (const [invItemId, kg] of Object.entries(check.needByItem)) {
+            // Only deducts if enough stock is still there
+            const r = await client.query(
+                `UPDATE inventory_item
+                    SET committed_stock = committed_stock + $1
+                  WHERE inv_item_id = $2
+                    AND (opening_stock - committed_stock) >= $1`,
+                [kg, Number(invItemId)]
+            );
+            if (r.rowCount === 0) throw fail('Does not have stocks. Stock changed, please try again.', 409);
+        }
+
+        await client.query('COMMIT');
+        return { deducted: check.needByItem, status: check.status };
+    } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+    } finally {
+        client.release();
+    }
+}
+
+
 module.exports = {
     calculateBoardSize,
     createQuote,
     updateQuote,
     getAllQuotes,
-    getQuoteById
+    getQuoteById,
+    evaluateQuoteStock,
+    deductQuoteStock
 };

@@ -42,21 +42,21 @@ async function createInventoryItem(client, data) {
     const values = [
         data.itemCode,
         data.itemName,
-        data.itemDesc           || null,
+        data.itemDesc || null,
         data.category,
-        data.unit               || null,
-        data.brand              || null,
-        data.frontView          || null,
-        data.rearView           || null,
-        data.purPrice           != null ? Number(data.purPrice)         : null,
-        data.purAccount         || null,
-        data.purDesc            || null,
-        data.purVendor          != null ? Number(data.purVendor)        : null,
-        data.sellingPrice       != null ? Number(data.sellingPrice)     : null,
-        data.sellingAccount     || null,
+        data.unit || null,
+        data.brand || null,
+        data.frontView || null,
+        data.rearView || null,
+        data.purPrice != null ? Number(data.purPrice) : null,
+        data.purAccount || null,
+        data.purDesc || null,
+        data.purVendor != null ? Number(data.purVendor) : null,
+        data.sellingPrice != null ? Number(data.sellingPrice) : null,
+        data.sellingAccount || null,
         data.sellingDescription || null,
-        data.inventoryAccount   || null,
-        Number(data.openingStock     || 0),
+        data.inventoryAccount || null,
+        Number(data.openingStock || 0),
         Number(data.openingStockRate || 0),
     ];
 
@@ -88,8 +88,8 @@ async function createReelSpec(client, invItemId, spec) {
         invItemId,
         spec.reelType || null,
         spec.reelSize != null ? Number(spec.reelSize) : null,
-        spec.reelGsm  != null ? Number(spec.reelGsm)  : null,
-        spec.reelBf   != null ? Number(spec.reelBf)   : null,
+        spec.reelGsm != null ? Number(spec.reelGsm) : null,
+        spec.reelBf != null ? Number(spec.reelBf) : null,
     ]);
 
     return result.rows[0];
@@ -116,8 +116,8 @@ async function createGlueSpec(client, invItemId, spec) {
     const result = await client.query(query, [
         invItemId,
         spec.glueTensile != null ? Number(spec.glueTensile) : null,
-        spec.gluePeel    != null ? Number(spec.gluePeel)    : null,
-        spec.glueShear   != null ? Number(spec.glueShear)   : null,
+        spec.gluePeel != null ? Number(spec.gluePeel) : null,
+        spec.glueShear != null ? Number(spec.glueShear) : null,
     ]);
 
     return result.rows[0];
@@ -144,10 +144,10 @@ async function createPaperSpec(client, invItemId, spec) {
 
     const result = await client.query(query, [
         invItemId,
-        spec.paperGsm    != null ? Number(spec.paperGsm)    : null,
-        spec.paperBf     != null ? Number(spec.paperBf)     : null,
+        spec.paperGsm != null ? Number(spec.paperGsm) : null,
+        spec.paperBf != null ? Number(spec.paperBf) : null,
         spec.paperLength != null ? Number(spec.paperLength) : null,
-        spec.paperWidth  != null ? Number(spec.paperWidth)  : null,
+        spec.paperWidth != null ? Number(spec.paperWidth) : null,
     ]);
 
     return result.rows[0];
@@ -174,10 +174,10 @@ async function createTwoPlySpec(client, invItemId, spec) {
 
     const result = await client.query(query, [
         invItemId,
-        spec.plyPly    != null ? Number(spec.plyPly)    : null,
-        spec.plyBf     != null ? Number(spec.plyBf)     : null,
+        spec.plyPly != null ? Number(spec.plyPly) : null,
+        spec.plyBf != null ? Number(spec.plyBf) : null,
         spec.plyLength != null ? Number(spec.plyLength) : null,
-        spec.plyWidth  != null ? Number(spec.plyWidth)  : null,
+        spec.plyWidth != null ? Number(spec.plyWidth) : null,
     ]);
 
     return result.rows[0];
@@ -204,10 +204,10 @@ async function createBoardSpec(client, invItemId, spec) {
 
     const result = await client.query(query, [
         invItemId,
-        spec.boardPly    != null ? Number(spec.boardPly)    : null,
-        spec.boardBf     != null ? Number(spec.boardBf)     : null,
+        spec.boardPly != null ? Number(spec.boardPly) : null,
+        spec.boardBf != null ? Number(spec.boardBf) : null,
         spec.boardLength != null ? Number(spec.boardLength) : null,
-        spec.boardWidth  != null ? Number(spec.boardWidth)  : null,
+        spec.boardWidth != null ? Number(spec.boardWidth) : null,
     ]);
 
     return result.rows[0];
@@ -237,12 +237,12 @@ async function createBoxSpec(client, invItemId, spec) {
 
     const result = await client.query(query, [
         invItemId,
-        spec.boxType   || null,
-        spec.boxPaper  || null,
-        spec.boxPly    != null ? Number(spec.boxPly)    : null,
-        spec.boxBf     != null ? Number(spec.boxBf)     : null,
+        spec.boxType || null,
+        spec.boxPaper || null,
+        spec.boxPly != null ? Number(spec.boxPly) : null,
+        spec.boxBf != null ? Number(spec.boxBf) : null,
         spec.boxLength != null ? Number(spec.boxLength) : null,
-        spec.boxWidth  != null ? Number(spec.boxWidth)  : null,
+        spec.boxWidth != null ? Number(spec.boxWidth) : null,
         spec.boxHeight != null ? Number(spec.boxHeight) : null,
     ]);
 
@@ -322,10 +322,10 @@ async function getInventoryItems({
     // -------------------------------------------------
 
     const sortColumnMap = {
-        itemName:  'i.item_name',
-        itemCode:  'i.item_code',
-        category:  'i.category',
-        brand:     'i.brand',
+        itemName: 'i.item_name',
+        itemCode: 'i.item_code',
+        category: 'i.category',
+        brand: 'i.brand',
         createdAt: 'i.created_at',
     };
 
@@ -352,6 +352,7 @@ async function getInventoryItems({
             i.selling_price      AS "sellingPrice",
             i.opening_stock      AS "openingStock",
             i.opening_stock_rate AS "openingStockRate",
+            i.committed_stock    AS "committedStock",
             i.created_at         AS "createdAt"
 
         FROM inventory_item i
@@ -387,7 +388,7 @@ async function getInventoryItems({
 
 
     return {
-        rows:         dataResult.rows,
+        rows: dataResult.rows,
         totalRecords: Number(countResult.rows[0].total),
     };
 }
@@ -421,6 +422,7 @@ async function getInventoryItemById(invItemId) {
             inventory_account    AS "inventoryAccount",
             opening_stock        AS "openingStock",
             opening_stock_rate   AS "openingStockRate",
+            committed_stock      AS "committedStock",
             created_at           AS "createdAt",
             modified_at          AS "modifiedAt"
 
@@ -655,7 +657,7 @@ async function getInventoryControlDetails(adjId) {
         FROM inventory_adjustment
         WHERE adjustment_id = $1
     `;
-    
+
     const itemsQuery = `
         SELECT
             ai.adjustment_item_id AS "itemId",
@@ -673,16 +675,36 @@ async function getInventoryControlDetails(adjId) {
         JOIN inventory_item i ON ai.inv_item_id = i.inv_item_id
         WHERE ai.adjustment_id = $1
     `;
-    
+
     const masterResult = await pool.query(masterQuery, [adjId]);
     if (masterResult.rows.length === 0) return null;
-    
+
     const itemsResult = await pool.query(itemsQuery, [adjId]);
-    
+
     return {
         ...masterResult.rows[0],
         items: itemsResult.rows,
     };
+}
+
+// All reel items with their GSM / BF / stock. Matching is done in the service.
+async function getReelMaterials() {
+    const result = await pool.query(`
+        SELECT
+            i.inv_item_id   AS "invItemId",
+            i.item_code     AS "itemCode",
+            i.item_name     AS "itemName",
+            i.unit          AS "unit",
+            (i.opening_stock - i.committed_stock) AS "stockWeight",
+            r.reel_type     AS "reelType",
+            r.reel_size     AS "reelSize",
+            r.reel_gsm      AS "gsm",
+            r.reel_bf       AS "bf"
+        FROM inventory_item i
+        JOIN inventory_item_reel r ON r.inv_item_id = i.inv_item_id
+        WHERE i.category = 'Reel'
+    `);
+    return result.rows;
 }
 
 module.exports = {
@@ -707,4 +729,5 @@ module.exports = {
     updateInventoryItemStock,
     getInventoryControls,
     getInventoryControlDetails,
+    getReelMaterials,
 };

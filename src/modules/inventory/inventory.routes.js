@@ -86,4 +86,6 @@ router.get(
     controller.getInventoryControlDetails
 );
 
+router.post('/materials/match', controller.matchMaterials);
+
 module.exports = router;
