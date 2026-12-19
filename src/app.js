@@ -191,6 +191,8 @@ app.use('/api/v1/users', userRoutes);
 
 app.use('/api/v1/invoices', invoiceRoutes);
 
+app.use("/api/v1/payments", require("./modules/payments/payment.routes"));
+
 // =====================================================
 // ERROR HANDLER
 // =====================================================

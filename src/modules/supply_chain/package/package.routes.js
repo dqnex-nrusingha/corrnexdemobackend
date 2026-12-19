@@ -19,6 +19,9 @@ router.post('/', controller.createPackage);
 // GET /api/v1/packages
 router.get('/', controller.getPackages);
 
+router.get('/from-manufacturing-order/:moId/remaining', controller.getManufacturingOrderPackInfo);
+router.post('/from-manufacturing-order/:moId', controller.convertFromManufacturingOrder);
+
 // GET /api/v1/packages/:id
 router.get('/:id', controller.getPackageById);
 

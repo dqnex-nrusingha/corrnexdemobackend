@@ -123,6 +123,7 @@ const GET_ALL_PACKAGES = `
 const GET_PACKAGE_DETAILS = `
     SELECT
         p.package_id,
+        p.customer_id,
         p.package_number,
         p.package_slip_number,
         p.package_status,
@@ -305,6 +306,60 @@ const GET_ITEM_REMAINING_QUANTITY = `
     WHERE soi.sales_order_item_id = ?;
 `;
 
+const GET_MO_FOR_PACKAGE = `
+    SELECT
+        manufacturing_order_id,
+        manufacturing_order_number,
+        customer_id,
+        status,
+        DATE_FORMAT(expected_shipment_date, '%Y-%m-%d') AS expected_shipment_date
+    FROM manufacturing_order
+    WHERE manufacturing_order_id = ?
+    FOR UPDATE;
+`;
+
+const GET_MO_ITEMS_FOR_PACKAGE = `
+    SELECT
+        moi.manufacturing_order_item_id,
+        moi.sales_order_item_id,
+        moi.box_id,
+        moi.box_spec,
+        moi.box_description,
+        moi.box_type,
+        moi.quantity,
+        moi.box_weight,
+        moi.total_weight,
+        DATE_FORMAT(so.sale_date, '%Y-%m-%d') AS item_order_date
+    FROM manufacturing_order_item moi
+    LEFT JOIN sales_order_item soi ON soi.sales_order_item_id = moi.sales_order_item_id
+    LEFT JOIN sales_order so ON so.sales_order_id = soi.sales_order_id
+    WHERE moi.manufacturing_order_id = ?
+    ORDER BY moi.manufacturing_order_item_id ASC;
+`;
+
+const GET_PACKAGE_BY_MO = `
+    SELECT p.package_id, p.package_number
+    FROM packaging p
+    JOIN manufacturing_order mo
+        ON p.remarks = CONCAT('Created from ', mo.manufacturing_order_number)
+    WHERE mo.manufacturing_order_id = ?
+      AND p.package_status <> 'CANCELLED'
+    LIMIT 1;
+`;
+
+// No manufacturing_order_id column, so nothing to link (the remarks field holds the link)
+const LINK_PACKAGE_TO_MO = `
+    SELECT ? AS manufacturing_order_id, ? AS package_id;
+`;
+
+const MARK_MO_COMPLETED = `
+    UPDATE manufacturing_order
+    SET status = 'COMPLETED', modified_at = CURRENT_TIMESTAMP
+    WHERE manufacturing_order_id = ?;
+`;
+
+
+
 module.exports = {
     LOCK_PACKAGE_NUMBER,
     GET_NEXT_PACKAGE_SEQ,
@@ -318,4 +373,9 @@ module.exports = {
     GET_SALES_ORDERS_BY_CUSTOMER,
     buildGetPackableItemsQuery,
     GET_ITEM_REMAINING_QUANTITY,
+    GET_MO_FOR_PACKAGE,
+    GET_MO_ITEMS_FOR_PACKAGE,
+    GET_PACKAGE_BY_MO,
+    LINK_PACKAGE_TO_MO,
+    MARK_MO_COMPLETED,
 };

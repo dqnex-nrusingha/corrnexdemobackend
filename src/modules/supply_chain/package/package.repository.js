@@ -100,6 +100,30 @@ const getItemRemaining = async (client, salesOrderItemId) => {
   return rows[0] || null;
 };
 
+
+const getManufacturingOrder = async (client, moId) => {
+  const { rows } = await client.query(Q.GET_MO_FOR_PACKAGE, [moId]);
+  return rows[0] || null;
+};
+
+const getManufacturingOrderItems = async (client, moId) => {
+  const { rows } = await client.query(Q.GET_MO_ITEMS_FOR_PACKAGE, [moId]);
+  return rows;
+};
+
+const getPackageByManufacturingOrder = async (client, moId) => {
+  const { rows } = await client.query(Q.GET_PACKAGE_BY_MO, [moId]);
+  return rows[0] || null;
+};
+
+const linkPackageToManufacturingOrder = (client, packageId, moId) =>
+  client.query(Q.LINK_PACKAGE_TO_MO, [moId, packageId]);
+
+const markManufacturingOrderCompleted = (client, moId) =>
+  client.query(Q.MARK_MO_COMPLETED, [moId]);
+
+
+
 module.exports = {
   lockPackageNumber,
   getNextPackageSeq,
@@ -113,4 +137,9 @@ module.exports = {
   getSalesOrdersByCustomer,
   getPackableItems,
   getItemRemaining,
+  getManufacturingOrder, 
+  getManufacturingOrderItems, 
+  getPackageByManufacturingOrder,
+  linkPackageToManufacturingOrder, 
+  markManufacturingOrderCompleted,
 };

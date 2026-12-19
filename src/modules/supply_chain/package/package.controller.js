@@ -135,6 +135,41 @@ const getPackableItems = async (req, res) => {
   }
 };
 
+// GET /api/v1/packages/from-manufacturing-order/28/remaining
+const getManufacturingOrderPackInfo = async (req, res) => {
+  try {
+    const moId = Number(req.params.moId);
+    if (!Number.isInteger(moId) || moId <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid manufacturing order id' });
+    }
+    const data = await service.getManufacturingOrderPackInfo(moId);
+    return res.json({ success: true, data });
+  } catch (error) {
+    return sendError(res, error, 'Failed to fetch manufacturing order quantity');
+  }
+};
+
+// POST /api/v1/packages/from-manufacturing-order/28
+const convertFromManufacturingOrder = async (req, res) => {
+  try {
+    const moId = Number(req.params.moId);
+    if (!Number.isInteger(moId) || moId <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid manufacturing order id' });
+    }
+
+    const userId = req.user?.id ?? req.user?.user_id ?? null;
+    const data = await service.convertFromManufacturingOrder(moId, req.body || {}, userId);
+
+    return res.status(201).json({
+      success: true,
+      message: `Package ${data.package_number} created successfully`,
+      data,
+    });
+  } catch (error) {
+    return sendError(res, error, 'Failed to convert manufacturing order to package');
+  }
+};
+
 module.exports = {
   createPackage,
   getPackages,
@@ -142,4 +177,6 @@ module.exports = {
   getCustomers,
   getSalesOrders,
   getPackableItems,
+  convertFromManufacturingOrder,
+  getManufacturingOrderPackInfo,
 };
